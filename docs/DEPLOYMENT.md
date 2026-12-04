@@ -8,6 +8,38 @@ Internet ──443──▶ caddy ──/api/*──▶ api ──▶ postgres, 
                         └──/*─────▶ web           worker ──▶ (same)
 ```
 
+## Fastest path: Oracle Cloud free tier + one script
+
+Oracle's *Always Free* tier includes an ARM server (up to 4 CPUs / 24 GB RAM) at no cost. With a free
+`<your-ip>.sslip.io` address you get HTTPS without buying a domain.
+
+1. **Sign up** at <https://www.oracle.com/cloud/free/>. A card is needed for identity verification only. Your *home
+   region* can't be changed later, so pick one close to you.
+2. **Create the server:** ☰ → Compute → Instances → **Create instance**.
+   - Image: **Canonical Ubuntu 24.04**. Shape: *Change shape* → **Ampere** → `VM.Standard.A1.Flex`,
+     **2 OCPU / 12 GB** (anything up to 4 / 24 stays free).
+   - Networking: keep "Create new virtual cloud network" with a **public subnet** and **Assign a public IPv4 address**.
+   - SSH keys: **Generate a key pair** and **Save private key** (e.g. to `Downloads\ssh-key.key`).
+   - Create. If you get "Out of capacity", try another *availability domain* or try again later.
+3. **Open ports 80 and 443 in Oracle's cloud firewall:** on the instance page click the **subnet** → **Security** (or
+   *Security Lists*) → **Default Security List** → **Add Ingress Rules**: Source CIDR `0.0.0.0/0`, IP protocol TCP,
+   destination port range `80,443` → Add.
+4. **Connect** from your PC (Windows PowerShell; replace the path and the IP shown on the instance page):
+   ```powershell
+   icacls "$HOME\Downloads\ssh-key.key" /inheritance:r /grant:r "$($env:USERNAME):(R)"   # ssh refuses keys others can read
+   ssh -i "$HOME\Downloads\ssh-key.key" ubuntu@<public-ip>
+   ```
+5. **Install and start DocuMind** (on the server):
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/07dhilipkumar02/documind-ai/main/deploy/setup-server.sh -o setup.sh
+   bash setup.sh
+   ```
+   It installs Docker, opens the server's own firewall, creates `.env` with random secrets (it asks for your Gemini
+   key, input hidden), builds and starts everything, and prints your address, e.g. `https://203-0-113-5.sslip.io`.
+   The first build takes about 10 minutes. To update later, just run `bash setup.sh` again.
+
+The manual steps below do the same on any server.
+
 ## 1. Server
 
 Any Linux VM with Docker works (Hetzner, DigitalOcean, AWS Lightsail/EC2, Azure, GCP...).
