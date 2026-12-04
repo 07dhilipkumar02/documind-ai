@@ -1,0 +1,188 @@
+// DocuMind AI data model.
+// Phase 2 uses User. Document / DocumentChunk / Chat / Message are defined up front
+// so later phases only add behaviour, not disruptive migrations.
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector]
+}
+
+model User {
+  id           String     @id @default(cuid())
+  name         String
+  email        String     @unique
+  passwordHash String
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  documents    Document[]
+  chats        Chat[]
+  comparisons  Comparison[]
+}
+
+enum DocumentType {
+  PDF
+  DOCX
+  TXT
+  PPTX
+}
+
+enum DocumentStatus {
+  UPLOADED
+  PROCESSING
+  READY
+  FAILED
+}
+
+model Document {
+  id           String          @id @default(cuid())
+  userId       String
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  originalName String
+  storagePath  String
+  mimeType     String
+  type         DocumentType
+  sizeBytes    Int
+  pageCount    Int?
+  status       DocumentStatus  @default(UPLOADED)
+  error        String?
+  usedOcr      Boolean         @default(false)
+  pageUnit     PageUnit        @default(PAGE)
+  title        String?         // from file metadata
+  author       String?
+  warnings     String[]        @default([])
+  charCount    Int?
+  processedAt  DateTime?
+  summary       Json?          // structured AI summary (see summary.service.ts)
+  summaryStatus SummaryStatus  @default(NONE)
+  summaryError  String?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  chunks       DocumentChunk[]
+  pages        DocumentPage[]
+  chats        ChatDocument[]
+
+  @@index([userId, createdAt])
+}
+
+// How a document is divided: PDF pages, PPTX slides, or ~3k-char sections for un-paginated text
+enum SummaryStatus {
+  NONE
+  PENDING
+  READY
+  FAILED
+}
+
+enum PageUnit {
+  PAGE
+  SLIDE
+  SECTION
+}
+
+// Raw extracted text per page/slide/section (Phase 4). Chunks for RAG are built from these (Phase 5).
+model DocumentPage {
+  id         String   @id @default(cuid())
+  documentId String
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  pageNumber Int
+  text       String
+  usedOcr    Boolean  @default(false)
+
+  @@unique([documentId, pageNumber])
+}
+
+model DocumentChunk {
+  id         String                       @id @default(cuid())
+  documentId String
+  document   Document                     @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  chunkIndex Int
+  pageNumber Int?
+  content    String
+  tokenCount Int?
+  // Gemini embeddings, reduced to 768 dimensions (set in Phase 5)
+  embedding  Unsupported("vector(768)")?
+  createdAt  DateTime                     @default(now())
+
+  @@unique([documentId, chunkIndex])
+  @@index([documentId])
+  // Not expressible in Prisma (kept in raw SQL migrations, ignored by Prisma's diff):
+  //   HNSW partial index on embedding (vector_cosine_ops) WHERE embedding IS NOT NULL
+  //   GIN index on to_tsvector('english', content)
+}
+
+model Chat {
+  id        String         @id @default(cuid())
+  userId    String
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String         @default("New chat")
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  messages  Message[]
+  documents ChatDocument[]
+
+  @@index([userId, updatedAt])
+}
+
+// Which documents a chat is scoped to
+model ChatDocument {
+  chatId     String
+  documentId String
+  chat       Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@id([chatId, documentId])
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+}
+
+enum Feedback {
+  UP
+  DOWN
+}
+
+model Message {
+  id           String      @id @default(cuid())
+  chatId       String
+  chat         Chat        @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  role         MessageRole
+  content      String
+  // Sources the model saw ([n] numbering) and the subset it cited:
+  // { sources: Source[], cited: number[] } with Source = { index, chunkId, documentId, documentName, pageUnit, pageNumber, similarity, snippet }
+  citations    Json?
+  // Assistant telemetry (powers the dashboard's Accuracy / Avg Response cards)
+  model        String?
+  latencyMs    Int?
+  grounded     Boolean?
+  inputTokens  Int?
+  outputTokens Int?
+  stopped      Boolean     @default(false) // user pressed stop mid-answer
+  feedback     Feedback?
+  createdAt    DateTime    @default(now())
+
+  @@index([chatId, createdAt])
+}
+
+/// A saved AI comparison of 2–4 documents. Document names are snapshotted in `result`,
+/// so a comparison stays readable after one of its documents is deleted.
+model Comparison {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  focus       String?
+  documentIds String[]
+  result      Json
+  model       String?
+  latencyMs   Int?
+  createdAt   DateTime @default(now())
+
+  @@index([userId, createdAt])
+}

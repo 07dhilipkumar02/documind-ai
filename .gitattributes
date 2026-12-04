@@ -1,0 +1,6 @@
+# Store text with LF line endings; Docker builds and shell/Caddy configs run on Linux
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.pdf binary
+*.docx binary

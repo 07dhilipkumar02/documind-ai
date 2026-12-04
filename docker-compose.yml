@@ -1,0 +1,42 @@
+# Development: infrastructure + document processor (run the backend and frontend with `npm run dev`).
+# Full production stack: docker-compose.prod.yml (see docs/DEPLOYMENT.md).
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: documind-postgres
+    environment:
+      POSTGRES_USER: documind
+      POSTGRES_PASSWORD: documind
+      POSTGRES_DB: documind
+    ports:
+      - "5435:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U documind"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: documind-redis
+    # AOF persistence so queued jobs survive a restart; BullMQ requires noeviction
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+
+  processor:
+    build: ./processor
+    container_name: documind-processor
+    environment:
+      OCR_LANG: eng
+      OCR_MAX_PAGES: 150
+    ports:
+      - "127.0.0.1:8000:8000" # internal service: only reachable from this machine
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:

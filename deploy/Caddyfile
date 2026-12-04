@@ -1,0 +1,37 @@
+# One public origin for the whole app:
+#   /api/*  -> Express API (cookies stay first-party, no CORS)
+#   *       -> Next.js
+# SITE_ADDRESS = your domain (e.g. documind.example.com) for automatic HTTPS via Let's Encrypt,
+# or ":80" for plain HTTP on localhost.
+{$SITE_ADDRESS::80} {
+	# Bigger than MAX_UPLOAD_MB so the API (not the proxy) answers "file too large" with a clear message
+	request_body {
+		max_size 100MB
+	}
+
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Content-Type-Options "nosniff"
+	}
+
+	handle /api/* {
+		# Streaming answers (text/event-stream) are flushed immediately by reverse_proxy
+		reverse_proxy api:4000 {
+			transport http {
+				read_timeout 10m
+			}
+		}
+	}
+
+	handle {
+		encode zstd gzip
+		reverse_proxy web:3000
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

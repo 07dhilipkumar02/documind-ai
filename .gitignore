@@ -1,0 +1,26 @@
+# Dependencies and builds
+node_modules/
+.next/
+dist/
+coverage/
+*.tsbuildinfo
+__pycache__/
+.venv/
+*.pyc
+.pytest_cache/
+
+# Secrets: never commit real env files (the *.example files are templates)
+.env
+.env.*
+!.env.example
+!.env.production.example
+*.local
+
+# User data
+uploads/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

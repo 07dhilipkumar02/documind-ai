@@ -1,0 +1,103 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+
+  --color-background: #070b1f;
+  --color-surface: #0f1530;
+  --color-surface-2: #151c3d;
+  --color-border: rgba(148, 163, 255, 0.14);
+  --color-muted: #94a3c8;
+  --color-foreground: #eef2ff;
+  --color-primary: #2563eb;
+  --color-primary-hover: #1d4ed8;
+  --color-accent: #6366f1;
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  color: var(--color-foreground);
+  background:
+    radial-gradient(1200px 600px at 10% -10%, rgba(37, 99, 235, 0.25), transparent 60%),
+    radial-gradient(900px 500px at 110% 10%, rgba(99, 102, 241, 0.2), transparent 60%),
+    var(--color-background);
+  background-attachment: fixed;
+}
+
+/* Glass card used across the dashboard */
+.glass {
+  background: linear-gradient(180deg, rgba(21, 28, 61, 0.85), rgba(15, 21, 48, 0.85));
+  border: 1px solid var(--color-border);
+  backdrop-filter: blur(12px);
+}
+
+.text-gradient {
+  background: linear-gradient(90deg, #ffffff 0%, #a5b4fc 60%, #60a5fa 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 255, 0.2);
+  border-radius: 8px;
+}
+
+/* Cited passage in the react-pdf text layer (text itself stays transparent over the canvas) */
+.textLayer mark.pdf-hl {
+  background: rgba(37, 99, 235, 0.32);
+  color: transparent;
+  border-radius: 2px;
+  margin: 0;
+  padding: 0;
+}
+
+/* Print / "Save as PDF": light, ink-friendly version of the page without app chrome */
+@media print {
+  @page {
+    margin: 16mm;
+  }
+  html,
+  body {
+    background: #fff !important;
+  }
+  body * {
+    color: #111 !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+  .text-muted,
+  .text-muted * {
+    color: #555 !important;
+  }
+  .glass,
+  [class*="bg-"] {
+    background: transparent !important;
+    backdrop-filter: none !important;
+  }
+  .glass,
+  [class*="border"] {
+    border-color: #d4d4d8 !important;
+  }
+  a {
+    text-decoration: none !important;
+  }
+  .print-dot {
+    background: #111 !important;
+  }
+  section,
+  li,
+  tr,
+  dl > div {
+    break-inside: avoid;
+  }
+}

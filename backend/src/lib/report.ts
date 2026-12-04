@@ -1,0 +1,184 @@
+import {
+  AlignmentType,
+  BorderStyle,
+  Document,
+  HeadingLevel,
+  Packer,
+  Paragraph,
+  ShadingType,
+  Table,
+  TableCell,
+  TableRow,
+  TextRun,
+  WidthType,
+} from "docx";
+
+/**
+ * A tiny report model rendered to Markdown or Word, so every export (summary, comparison, chat)
+ * is built once. Inline text may use **bold**.
+ */
+export type Block =
+  | { kind: "h1" | "h2" | "h3" | "p"; text: string }
+  | { kind: "meta"; text: string } // small grey line
+  | { kind: "ul" | "ol"; items: string[] }
+  | { kind: "table"; header: string[]; rows: string[][] };
+
+export type ExportFormat = "md" | "docx";
+
+// ---- Markdown ----
+
+const mdCell = (s: string) => s.replace(/\|/g, "\\|").replace(/\n+/g, "<br>");
+
+export function toMarkdown(blocks: Block[]): string {
+  const out: string[] = [];
+  for (const b of blocks) {
+    switch (b.kind) {
+      case "h1":
+        out.push(`# ${b.text}`);
+        break;
+      case "h2":
+        out.push(`## ${b.text}`);
+        break;
+      case "h3":
+        out.push(`### ${b.text}`);
+        break;
+      case "p":
+        out.push(b.text);
+        break;
+      case "meta":
+        out.push(`*${b.text}*`);
+        break;
+      case "ul":
+        out.push(b.items.map((i) => `- ${i}`).join("\n"));
+        break;
+      case "ol":
+        out.push(b.items.map((i, n) => `${n + 1}. ${i}`).join("\n"));
+        break;
+      case "table":
+        out.push(
+          [
+            `| ${b.header.map(mdCell).join(" | ")} |`,
+            `| ${b.header.map(() => "---").join(" | ")} |`,
+            ...b.rows.map((r) => `| ${r.map(mdCell).join(" | ")} |`),
+          ].join("\n")
+        );
+        break;
+    }
+  }
+  return out.join("\n\n") + "\n";
+}
+
+// ---- Word ----
+
+/** "a **b** c" → runs with bold where marked; strips other light Markdown. */
+function runs(text: string, opts: { size?: number; color?: string; italics?: boolean } = {}) {
+  return text
+    .replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, "$1$2") // *italic* → plain
+    .split(/(\*\*[^*]+\*\*)/g)
+    .filter(Boolean)
+    .map((part) => {
+      const bold = part.startsWith("**") && part.endsWith("**");
+      return new TextRun({ text: bold ? part.slice(2, -2) : part, bold, ...opts });
+    });
+}
+
+const border = { style: BorderStyle.SINGLE, size: 4, color: "C9CEDB" };
+const borders = { top: border, bottom: border, left: border, right: border };
+
+function cell(text: string, header = false) {
+  return new TableCell({
+    borders,
+    shading: header ? { type: ShadingType.CLEAR, fill: "EEF1F8", color: "auto" } : undefined,
+    margins: { top: 60, bottom: 60, left: 100, right: 100 },
+    children: text.split(/\n+/).map((line) => new Paragraph({ children: header ? [new TextRun({ text: line, bold: true })] : runs(line) })),
+  });
+}
+
+export async function toDocx(blocks: Block[], title: string): Promise<Buffer> {
+  const children: (Paragraph | Table)[] = [];
+  for (const b of blocks) {
+    switch (b.kind) {
+      case "h1":
+        children.push(new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun(b.text)] }));
+        break;
+      case "h2":
+        children.push(new Paragraph({ heading: HeadingLevel.HEADING_1, spacing: { before: 280 }, children: [new TextRun(b.text)] }));
+        break;
+      case "h3":
+        children.push(new Paragraph({ heading: HeadingLevel.HEADING_2, spacing: { before: 200 }, children: [new TextRun(b.text)] }));
+        break;
+      case "p":
+        for (const para of b.text.split(/\n{2,}/)) children.push(new Paragraph({ spacing: { after: 120 }, children: runs(para) }));
+        break;
+      case "meta":
+        children.push(new Paragraph({ spacing: { after: 160 }, children: runs(b.text, { size: 18, color: "6B7280", italics: true }) }));
+        break;
+      case "ul":
+        for (const item of b.items) children.push(new Paragraph({ bullet: { level: 0 }, children: runs(item) }));
+        break;
+      case "ol":
+        b.items.forEach((item, i) => children.push(new Paragraph({ children: [new TextRun(`${i + 1}. `), ...runs(item)] })));
+        break;
+      case "table":
+        children.push(
+          new Table({
+            width: { size: 100, type: WidthType.PERCENTAGE },
+            rows: [
+              new TableRow({ tableHeader: true, children: b.header.map((h) => cell(h, true)) }),
+              ...b.rows.map((r) => new TableRow({ children: r.map((c) => cell(c)) })),
+            ],
+          }),
+          new Paragraph({ children: [] })
+        );
+        break;
+    }
+  }
+  const doc = new Document({
+    title,
+    creator: "DocuMind AI",
+    styles: { default: { document: { run: { font: "Calibri", size: 22 } } } },
+    sections: [
+      {
+        children: [
+          ...children,
+          new Paragraph({
+            alignment: AlignmentType.RIGHT,
+            spacing: { before: 400 },
+            children: [new TextRun({ text: "Generated by DocuMind AI", size: 16, color: "9CA3AF" })],
+          }),
+        ],
+      },
+    ],
+  });
+  return Packer.toBuffer(doc);
+}
+
+/** Sends a report as a download. */
+export async function sendReport(
+  res: import("express").Response,
+  blocks: Block[],
+  opts: { title: string; filename: string; format: ExportFormat }
+) {
+  const base = opts.filename.replace(/[^\p{L}\p{N}._ -]+/gu, "_").replace(/\s+/g, " ").trim().slice(0, 120) || "report";
+  const name = `${base}.${opts.format}`;
+  const ascii = name.replace(/[^\x20-\x7e]/g, "_").replace(/"/g, "'");
+  res.setHeader("Content-Disposition", `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`);
+  if (opts.format === "md") {
+    res.type("text/markdown; charset=utf-8").send(toMarkdown(blocks));
+  } else {
+    res
+      .type("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+      .send(await toDocx(blocks, opts.title));
+  }
+}
+
+/** "p. 3, 5" style page reference. */
+export function pageRef(unit: string, pages: number[]) {
+  if (!pages.length) return "";
+  const short = unit === "PAGE" ? "p." : unit === "SLIDE" ? "slide" : "sec.";
+  return `${short} ${pages.join(", ")}`;
+}
+
+export function formatDate(d: Date | string) {
+  return new Date(d).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }) + " UTC";
+}
